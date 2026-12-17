@@ -42,3 +42,25 @@ terraform.rc
 # Optional: ignore plan files saved before destroying Terraform configuration
 # Uncomment the line below if you want to ignore planout files.
 # planout
+
+# Terraform plans
+tfplan
+*.tfplan
+
+# Keys and secrets
+*.pem
+*.key
+secret.json
+.env
+.env.*
+!.env.example
+
+# Ansible
+*.retry
+.vault_pass*
+
+# Build artifacts
+*.zip
+
+# Mac
+.DS_Store
