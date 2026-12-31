@@ -1,0 +1,53 @@
+# Prepares Docker hosts: packages, Docker engine, directories and permissions.
+# Idempotent: a second run should report changed=0.
+- name: Configure Docker hosts
+  hosts: role_docker
+  become: true
+
+  tasks:
+    - name: Install Docker and Python tools
+      ansible.builtin.dnf:
+        name: [docker, python3-pip]
+        state: present
+
+    - name: Install the Docker SDK for Python (used by community.docker modules)
+      ansible.builtin.pip:
+        name: docker
+        state: present
+
+    - name: Start Docker now and on every boot
+      ansible.builtin.systemd_service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Let ec2-user run docker without sudo
+      ansible.builtin.user:
+        name: ec2-user
+        groups: docker
+        append: true
+
+    - name: App directory
+      ansible.builtin.file:
+        path: /opt/bankapp
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Config directory for secrets written at deploy time (root only)
+      ansible.builtin.file:
+        path: /etc/bankapp
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Show Docker version
+      ansible.builtin.command: docker --version
+      register: docker_version
+      changed_when: false
+
+    - name: Docker version
+      ansible.builtin.debug:
+        msg: "{{ docker_version.stdout }}"

@@ -1,0 +1,42 @@
+#!/bin/bash
+# Base hardening for every BankApp server (module ec2-hardened). Runs once at first boot.
+set -euxo pipefail
+
+# SSH: key-only, no root, few retries
+cat > /etc/ssh/sshd_config.d/01-hardening.conf <<'EOF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+MaxAuthTries 3
+LoginGraceTime 30
+X11Forwarding no
+AllowAgentForwarding no
+AllowTcpForwarding ${allow_tcp_forwarding}
+EOF
+sshd -t
+systemctl reload sshd
+
+hostnamectl set-hostname ${project}-${name}
+dnf -y upgrade --security
+
+# SSH auth and sudo events to /var/log/secure, shipped to CloudWatch
+dnf -y install rsyslog amazon-cloudwatch-agent
+systemctl enable --now rsyslog
+cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json <<EOF
+{
+  "logs": {
+    "logs_collected": {
+      "files": {
+        "collect_list": [
+          { "file_path": "/var/log/secure", "log_group_name": "${log_group}", "log_stream_name": "{instance_id}" }
+        ]
+      }
+    }
+  }
+}
+EOF
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s \
+  -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
+
+# ---- Role-specific setup ----
+${extra_user_data}

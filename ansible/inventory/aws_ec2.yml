@@ -1,0 +1,17 @@
+# Dynamic inventory: finds BankApp servers in AWS by tag, so new or replaced hosts
+# (including Auto Scaling hosts later) appear automatically. Uses the Ansible server's IAM role.
+plugin: amazon.aws.aws_ec2
+regions:
+  - eu-west-3
+filters:
+  tag:Project: bankapp
+  instance-state-name: running
+hostnames:
+  - private-ip-address
+keyed_groups:
+  - key: tags.Role      # groups: role_docker, role_ansible
+    prefix: role
+  - key: tags.Env       # groups: env_stage, env_prod
+    prefix: env
+compose:
+  ansible_host: private_ip_address
