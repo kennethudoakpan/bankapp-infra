@@ -3,6 +3,8 @@
 - name: Configure Docker hosts
   hosts: role_docker
   become: true
+  vars:
+    docker_venv: /opt/bankapp/venv
 
   tasks:
     - name: Install Docker and Python tools
@@ -10,10 +12,22 @@
         name: [docker, python3-pip]
         state: present
 
-    - name: Install the Docker SDK for Python (used by community.docker modules)
+    - name: App directory
+      ansible.builtin.file:
+        path: /opt/bankapp
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    # The Docker SDK goes in its own virtualenv: pip must never touch the rpm-owned system Python.
+    # Container tasks run with ansible_python_interpreter={{ docker_venv }}/bin/python
+    - name: Install the Docker SDK for Python in an isolated virtualenv
       ansible.builtin.pip:
         name: docker
         state: present
+        virtualenv: "{{ docker_venv }}"
+        virtualenv_command: python3 -m venv
 
     - name: Start Docker now and on every boot
       ansible.builtin.systemd_service:
@@ -26,14 +40,6 @@
         name: ec2-user
         groups: docker
         append: true
-
-    - name: App directory
-      ansible.builtin.file:
-        path: /opt/bankapp
-        state: directory
-        owner: root
-        group: root
-        mode: "0755"
 
     - name: Config directory for secrets written at deploy time (root only)
       ansible.builtin.file:
@@ -51,3 +57,12 @@
     - name: Docker version
       ansible.builtin.debug:
         msg: "{{ docker_version.stdout }}"
+
+    - name: Check the Docker SDK works from the virtualenv
+      ansible.builtin.command: "{{ docker_venv }}/bin/python -c 'import docker; print(docker.__version__)'"
+      register: sdk_version
+      changed_when: false
+
+    - name: Docker SDK version
+      ansible.builtin.debug:
+        msg: "Docker SDK {{ sdk_version.stdout }} in {{ docker_venv }}"
