@@ -15,7 +15,8 @@ Each folder is a separate stack with its own state file in
 | Order | Folder | What it builds | Depends on |
 |---|---|---|---|
 | 1 | `network/` | VPC, 6 subnets, internet gateway, NAT gateway, route tables | state bucket |
-| 2 | `security/` | Security groups | `network` outputs |
+| 2 | `security/` | Security groups, EC2 key pair | `network` outputs |
+| 3 | `bastion/` | Bastion host, SSH/SSM logging | `network`, `security` outputs |
 
 Later stacks read earlier ones through `terraform_remote_state`, so they must be applied in this order.
 
@@ -44,10 +45,48 @@ Always apply from a saved plan, so exactly what was reviewed is what gets built.
 - Local values such as your IP go in `terraform.tfvars`, which is git-ignored.
 - `*.tfstate`, `tfplan`, `*.pem` and `.env` are git-ignored.
 
+## Bastion access
+
+The bastion is the only server with a public IP. SSH is allowed from the admin IP only (`admin_cidr` in `security/terraform.tfvars`).
+
+| Control | How |
+|---|---|
+| Key-only SSH | ed25519 key `bankapp-key`; private key stays on the admin laptop |
+| Password and root login off | `/etc/ssh/sshd_config.d/01-hardening.conf` set by `user_data.sh` |
+| Only port 22 open | `sg-bastion`; verified with `sudo ss -tlnp` |
+| IMDSv2 only, encrypted disk | `metadata_options`, `root_block_device` |
+| Logging | SSH logins to CloudWatch `/bankapp/bastion/secure`; Session Manager sessions to `/bankapp/ssm-sessions` |
+
+Connect:
+```bash
+cd terraform/bastion
+$(terraform output -raw ssh_command)      # SSH with the key
+$(terraform output -raw ssm_command)      # or Session Manager, no open port needed
+```
+
+If SSH times out, your home IP has changed. Update it and re-apply `security`:
+```bash
+cd terraform/security
+curl -s https://checkip.amazonaws.com | tr -d '[:space:]' | awk '{print "admin_cidr = \"" $1 "/32\""}' > terraform.tfvars
+terraform plan -out=tfplan && terraform apply tfplan
+```
+
+Reach private servers only through the bastion:
+```bash
+ssh -J ec2-user@<bastion_public_ip> ec2-user@<private_ip> -i ~/.ssh/bankapp-key
+```
+
+Audit:
+```bash
+aws logs tail /bankapp/bastion/secure --since 1h --profile kenbankapp
+aws logs tail /bankapp/ssm-sessions --since 1h --profile kenbankapp
+```
+
 ## Destroy (controlled cleanup)
 Destroy in **reverse build order**, so nothing is left depending on a deleted resource:
 ```bash
-cd terraform/security && terraform destroy
+cd terraform/bastion && terraform destroy
+cd ../security && terraform destroy
 cd ../network && terraform destroy
 ```
 Then check that nothing is still costing money in eu-west-3 (all should return empty):
